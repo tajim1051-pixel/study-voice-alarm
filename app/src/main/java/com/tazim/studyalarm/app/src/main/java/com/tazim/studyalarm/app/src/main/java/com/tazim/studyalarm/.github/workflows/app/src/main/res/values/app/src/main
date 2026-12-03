@@ -1,1 +1,289 @@
+package com.tazim.studyalarm;
+
+import android.app.Activity;
+import android.app.DatePickerDialog;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.PowerManager;
+import android.provider.Settings;
+import android.speech.tts.TextToSpeech;
+import android.view.Gravity;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+import java.util.Calendar;
+import java.util.Locale;
+
+public class MainActivity extends Activity {
+
+    private TextToSpeech previewTts;
+    private TextView dayHeaderTv;
+    private TextView dateSubTv;
+    private TextView topicsTv;
+    private TextView statusTv;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        requestPermissionsIfNeeded();
+        AlarmScheduler.scheduleAllAlarms(this);
+
+        previewTts = new TextToSpeech(this, status -> {});
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(Color.parseColor("#0F172A"));
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        int pad = dp(16);
+        root.setPadding(pad, pad, pad, dp(40));
+
+        // Title Banner
+        TextView appTitle = new TextView(this);
+        appTitle.setText("40-Day Admission Voice Alarm");
+        appTitle.setTextColor(Color.parseColor("#38BDF8"));
+        appTitle.setTextSize(21);
+        appTitle.setTypeface(null, Typeface.BOLD);
+        appTitle.setGravity(Gravity.CENTER);
+        root.addView(appTitle);
+
+        TextView badgeTv = new TextView(this);
+        badgeTv.setText("১০০% নেটিভ অফলাইন অ্যাপ • স্ক্রিন অফ থাকলেও বাজবে\nমেস কুইয়েট মোড: ভোর ৫:৩০, দুপুর ২:৩০ ও রাত ১২:০০ নীরব");
+        badgeTv.setTextColor(Color.parseColor("#94A3B8"));
+        badgeTv.setTextSize(12);
+        badgeTv.setGravity(Gravity.CENTER);
+        badgeTv.setPadding(0, dp(4), 0, dp(14));
+        root.addView(badgeTv);
+
+        // Day Card
+        LinearLayout dayCard = makeCard();
+        dayHeaderTv = new TextView(this);
+        dayHeaderTv.setTextColor(Color.parseColor("#38BDF8"));
+        dayHeaderTv.setTextSize(26);
+        dayHeaderTv.setTypeface(null, Typeface.BOLD);
+        dayHeaderTv.setGravity(Gravity.CENTER);
+        dayCard.addView(dayHeaderTv);
+
+        dateSubTv = new TextView(this);
+        dateSubTv.setTextColor(Color.parseColor("#F59E0B"));
+        dateSubTv.setTextSize(13);
+        dateSubTv.setGravity(Gravity.CENTER);
+        dateSubTv.setPadding(0, dp(2), 0, dp(10));
+        dayCard.addView(dateSubTv);
+
+        Button pickDateBtn = makeButton("📅 ১ম দিনের তারিখ পরিবর্তন করুন", "#334155");
+        pickDateBtn.setOnClickListener(v -> showStartDatePicker());
+        dayCard.addView(pickDateBtn);
+
+        Button testVoiceBtn = makeButton("🔊 সুমধুর ফিমেল ভয়েস টেস্ট করুন", "#2563EB");
+        testVoiceBtn.setOnClickListener(v -> testVoice());
+        dayCard.addView(testVoiceBtn);
+
+        root.addView(dayCard);
+
+        // Today's Topics Card
+        LinearLayout topicCard = makeCard();
+        TextView tTitle = new TextView(this);
+        tTitle.setText("📚 আজকের নির্ধারিত টপিক ও পৃষ্ঠা নম্বর");
+        tTitle.setTextColor(Color.parseColor("#F8FAFC"));
+        tTitle.setTextSize(16);
+        tTitle.setTypeface(null, Typeface.BOLD);
+        tTitle.setPadding(0, 0, 0, dp(8));
+        topicCard.addView(tTitle);
+
+        topicsTv = new TextView(this);
+        topicsTv.setTextColor(Color.parseColor("#E2E8F0"));
+        topicsTv.setTextSize(14);
+        topicsTv.setLineSpacing(dp(4), 1.0f);
+        topicCard.addView(topicsTv);
+        root.addView(topicCard);
+
+        // End of Day Evaluation Card
+        LinearLayout evalCard = makeCard();
+        TextView eTitle = new TextView(this);
+        eTitle.setText("✅ দিনশেষ মূল্যায়ন (অটো-অ্যাডভান্স / রিপিট)");
+        eTitle.setTextColor(Color.parseColor("#F8FAFC"));
+        eTitle.setTextSize(16);
+        eTitle.setTypeface(null, Typeface.BOLD);
+        evalCard.addView(eTitle);
+
+        TextView eDesc = new TextView(this);
+        eDesc.setText("সব টপিক পড়া শেষ হলে 'হ্যাঁ' চাপুন—তাহলে আগামীকাল পরের Day শুরু হবে। বাকি থাকলে 'না' চাপুন (বা কিছু না চাপলেও) আগামীকাল একই Day চলবে।");
+        eDesc.setTextColor(Color.parseColor("#94A3B8"));
+        eDesc.setTextSize(13);
+        eDesc.setPadding(0, dp(4), 0, dp(10));
+        evalCard.addView(eDesc);
+
+        Button yesBtn = makeButton("✅ হ্যাঁ, আজকের সব কাজ শেষ করেছি", "#10B981");
+        yesBtn.setOnClickListener(v -> markTodayCompleted(true));
+        evalCard.addView(yesBtn);
+
+        Button noBtn = makeButton("❌ না, আজকের কাজ বাকি আছে", "#DC2626");
+        noBtn.setOnClickListener(v -> markTodayCompleted(false));
+        evalCard.addView(noBtn);
+
+        statusTv = new TextView(this);
+        statusTv.setTextColor(Color.parseColor("#FCD34D"));
+        statusTv.setTextSize(13);
+        statusTv.setPadding(0, dp(6), 0, 0);
+        evalCard.addView(statusTv);
+
+        root.addView(evalCard);
+
+        // 24 Hour Schedule Card
+        LinearLayout schedCard = makeCard();
+        TextView sTitle = new TextView(this);
+        sTitle.setText("⏰ ২৪ ঘণ্টার দৈনিক অ্যালার্ম সময়সূচি");
+        sTitle.setTextColor(Color.parseColor("#F8FAFC"));
+        sTitle.setTextSize(16);
+        sTitle.setTypeface(null, Typeface.BOLD);
+        sTitle.setPadding(0, 0, 0, dp(8));
+        schedCard.addView(sTitle);
+
+        StringBuilder sb = new StringBuilder();
+        for (SyllabusData.TimeSlot s : SyllabusData.SLOTS) {
+            sb.append("• ").append(s.timeLabel).append(" — ").append(s.title);
+            if (s.quiet) sb.append(" [নীরব ভাইব্রেশন]");
+            sb.append("\n\n");
+        }
+        TextView sList = new TextView(this);
+        sList.setText(sb.toString().trim());
+        sList.setTextColor(Color.parseColor("#CBD5E1"));
+        sList.setTextSize(13);
+        schedCard.addView(sList);
+
+        root.addView(schedCard);
+
+        scroll.addView(root);
+        setContentView(scroll);
+        refreshUI();
+    }
+
+    private void refreshUI() {
+        SyllabusData.DayPlan plan = SyllabusData.syncAndGetTodayPlan(this);
+        SharedPreferences prefs = getSharedPreferences("StudyAlarmPrefs", MODE_PRIVATE);
+        String today = SyllabusData.getTodayStr();
+        String startDate = prefs.getString("start_date", today);
+
+        dayHeaderTv.setText("Day " + plan.day);
+        dateSubTv.setText("১ম দিন: " + startDate + " • আজ: " + today);
+
+        String topicsText =
+                "🌅 সকাল ০৬:০০ — মুখস্থ অংশ (১ ঘণ্টা):\nএক কথায় প্রকাশ, সমার্থক শব্দ, Vocab, Idiom ও সাম্প্রতিক GK (পৃষ্ঠা ২৮২, ২৯৮)\n\n" +
+                "📖 সকাল ০৭:৩০ — বাংলা ১ম পত্র:\n" + plan.b1 + "\n\n" +
+                "✍️ সকাল ০৮:৪৫ — বাংলা ২য় পত্র:\n" + plan.b2 + "\n\n" +
+                "🔤 সকাল ১০:০০ — English:\n" + plan.en + "\n\n" +
+                "🌍 সকাল ১১:১৫ — সাধারণ জ্ঞান:\n" + plan.gk;
+        topicsTv.setText(topicsText);
+
+        if (prefs.contains("done_" + today)) {
+            boolean done = prefs.getBoolean("done_" + today, false);
+            if (done) {
+                statusTv.setTextColor(Color.parseColor("#6EE7B7"));
+                statusTv.setText("✅ আজকের কাজ সম্পন্ন হয়েছে! আগামীকাল স্বয়ংক্রিয়ভাবে Day " + Math.min(40, plan.day + 1) + " চলবে।");
+            } else {
+                statusTv.setTextColor(Color.parseColor("#FCD34D"));
+                statusTv.setText("❌ কাজ বাকি আছে। আগামীকালও স্বয়ংক্রিয়ভাবে Day " + plan.day + " চলবে।");
+            }
+        } else {
+            statusTv.setTextColor(Color.parseColor("#FCD34D"));
+            statusTv.setText("স্ট্যাটাস: এখনো সম্পন্ন চিহ্নিত করা হয়নি (সম্পন্ন না করলে আগামীকালও Day " + plan.day + " চলবে)।");
+        }
+    }
+
+    private void showStartDatePicker() {
+        Calendar cal = Calendar.getInstance();
+        new DatePickerDialog(this, (view, year, month, dayOfMonth) -> {
+            String chosen = String.format(Locale.US, "%04d-%02d-%02d", year, month + 1, dayOfMonth);
+            getSharedPreferences("StudyAlarmPrefs", MODE_PRIVATE).edit()
+                    .putString("start_date", chosen)
+                    .putInt("current_day", 1)
+                    .putString("last_cal_date", SyllabusData.getTodayStr())
+                    .apply();
+            AlarmScheduler.scheduleAllAlarms(this);
+            refreshUI();
+            Toast.makeText(this, "১ম দিনের তারিখ সেট হয়েছে: " + chosen, Toast.LENGTH_SHORT).show();
+        }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show();
+    }
+
+    private void markTodayCompleted(boolean isDone) {
+        String today = SyllabusData.getTodayStr();
+        getSharedPreferences("StudyAlarmPrefs", MODE_PRIVATE).edit()
+                .putBoolean("done_" + today, isDone)
+                .apply();
+        refreshUI();
+        Toast.makeText(this, isDone ? "সংরক্ষিত: আগামীকাল পরের Day চলবে" : "সংরক্ষিত: আগামীকাল একই Day চলবে", Toast.LENGTH_SHORT).show();
+    }
+
+    private void testVoice() {
+        SyllabusData.DayPlan plan = SyllabusData.syncAndGetTodayPlan(this);
+        AlarmReceiver.vibratePhone(this, false);
+        String bn = "Day " + plan.day + ". আসসালামু আলাইকুম। এখন বাংলা ১ম পত্র পড়ার সময়। আজকের টপিক: " + plan.b1 + "।";
+        String en = "Day " + plan.day + ". Assalamu Alaikum. It is time to study your scheduled topic.";
+        AlarmReceiver.speakWithSweetFemaleVoice(previewTts, bn, en, null);
+    }
+
+    private void requestPermissionsIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 101);
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            if (pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
+                try {
+                    Intent i = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                    i.setData(Uri.parse("package:" + getPackageName()));
+                    startActivity(i);
+                } catch (Exception ignored) {}
+            }
+        }
+    }
+
+    private LinearLayout makeCard() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackgroundColor(Color.parseColor("#1E293B"));
+        int p = dp(14);
+        card.setPadding(p, p, p, p);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, 0, 0, dp(12));
+        card.setLayoutParams(lp);
+        return card;
+    }
+
+    private Button makeButton(String text, String hexColor) {
+        Button btn = new Button(this);
+        btn.setText(text);
+        btn.setTextColor(Color.WHITE);
+        btn.setBackgroundColor(Color.parseColor(hexColor));
+        btn.setAllCaps(false);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, dp(4), 0, dp(4));
+        btn.setLayoutParams(lp);
+        return btn;
+    }
+
+    private int dp(int val) {
+        return Math.round(val * getResources().getDisplayMetrics().density);
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (previewTts != null) {
+            previewTts.stop();
+            previewTts.shutdown();
+        }
+        super.onDestroy();
+    }
+}
 
